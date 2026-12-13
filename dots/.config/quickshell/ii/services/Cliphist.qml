@@ -16,10 +16,19 @@ Singleton {
     property bool sloppySearch: Config.options?.search.sloppy ?? false
     property real scoreThreshold: 0.2
     property list<string> entries: []
-    readonly property var preparedEntries: entries.map(a => ({
-        name: Fuzzy.prepare(`${a.replace(/^\s*\S+\s+/, "")}`),
-        entry: a
-    }))
+    property var _preparedEntries: null
+    onEntriesChanged: _preparedEntries = null
+
+    function _getPreparedEntries() {
+        if (_preparedEntries === null) {
+            _preparedEntries = entries.map(a => ({
+                name: Fuzzy.prepare(`${a.replace(/^\s*\S+\s+/, "")}`),
+                entry: a
+            }));
+        }
+        return _preparedEntries;
+    }
+
     function fuzzyQuery(search: string): var {
         if (search.trim() === "") {
             return entries;
@@ -34,7 +43,7 @@ Singleton {
                 .map(item => item.entry)
         }
 
-        return Fuzzy.go(search, preparedEntries, {
+        return Fuzzy.go(search, _getPreparedEntries(), {
             all: true,
             key: "name"
         }).map(r => {
@@ -151,7 +160,7 @@ Singleton {
         target: "cliphistService"
 
         function update(): void {
-            root.refresh()
+            delayedUpdateTimer.restart()
         }
     }
 }
