@@ -58,31 +58,45 @@ Scope { // Scope
         else root.pin = !root.pin;
     }
 
-    Component.onCompleted: {
-        root.sidebarContent = contentComponent.createObject(null, {
-            "scopeRoot": root,
-        });
-        sidebarLoader.item.contentParent.children = [root.sidebarContent];
+    function ensureContentLoaded() {
+        if (!root.sidebarContent) {
+            root.sidebarContent = contentComponent.createObject(null, {
+                "scopeRoot": root,
+            });
+        }
+        const targetLoader = root.detach ? detachedSidebarLoader : sidebarLoader;
+        if (targetLoader.item && root.sidebarContent.parent !== targetLoader.item.contentParent) {
+            targetLoader.item.contentParent.children = [root.sidebarContent];
+        }
+    }
+
+    Component.onDestruction: {
+        if (root.sidebarContent) {
+            root.sidebarContent.destroy();
+            root.sidebarContent = null;
+        }
     }
 
     onDetachChanged: {
         if (root.detach) {
-            GlobalFocusGrab.removeDismissable(sidebarLoader.item) // Remove sidebar from the focus grab system
-            sidebarContent.parent = null; // Detach content from sidebar
-            sidebarLoader.active = false; // Unload sidebar
-            detachedSidebarLoader.active = true; // Load detached window
-            detachedSidebarLoader.item.contentParent.children = [sidebarContent];
+            if (sidebarLoader.item) {
+                GlobalFocusGrab.removeDismissable(sidebarLoader.item); // Remove sidebar from the focus grab system
+            }
+            if (root.sidebarContent) {
+                root.sidebarContent.parent = null; // Detach content from sidebar
+            }
         } else {
-            sidebarContent.parent = null; // Detach content from window
-            detachedSidebarLoader.active = false; // Unload detached window
-            sidebarLoader.active = true; // Load sidebar
-            sidebarLoader.item.contentParent.children = [sidebarContent];
+            if (root.sidebarContent) {
+                root.sidebarContent.parent = null; // Detach content from window
+            }
         }
+        root.ensureContentLoaded();
     }
 
     Loader {
         id: sidebarLoader
-        active: true
+        active: !root.detach && (GlobalStates.sidebarLeftOpen || root.sidebarContent !== null)
+        onLoaded: root.ensureContentLoaded()
         
         sourceComponent: PanelWindow { // Window
             id: panelWindow
@@ -114,6 +128,17 @@ Scope { // Scope
                 item: sidebarLeftBackground
             }
 
+            Component.onCompleted: {
+                if (visible) {
+                    GlobalFocusGrab.addDismissable(panelWindow);
+                }
+            }
+            Component.onDestruction: {
+                GlobalFocusGrab.removeDismissable(panelWindow);
+                if (root.sidebarContent && root.sidebarContent.parent === contentParent) {
+                    root.sidebarContent.parent = null;
+                }
+            }
             onVisibleChanged: {
                 if (visible) {
                     GlobalFocusGrab.addDismissable(panelWindow);
@@ -171,12 +196,19 @@ Scope { // Scope
 
     Loader {
         id: detachedSidebarLoader
-        active: false
+        active: root.detach
+        onLoaded: root.ensureContentLoaded()
 
         sourceComponent: FloatingWindow {
             id: detachedSidebarRoot
             property var contentParent: detachedSidebarBackground
             color: "transparent"
+
+            Component.onDestruction: {
+                if (root.sidebarContent && root.sidebarContent.parent === contentParent) {
+                    root.sidebarContent.parent = null;
+                }
+            }
 
             visible: GlobalStates.sidebarLeftOpen
             onVisibleChanged: {
