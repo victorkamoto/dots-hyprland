@@ -19,9 +19,51 @@ Singleton {
     signal brightnessChanged()
 
     property var ddcMonitors: []
-    readonly property list<BrightnessMonitor> monitors: Quickshell.screens.map(screen => monitorComp.createObject(root, {
-        screen
-    }))
+    property list<BrightnessMonitor> monitors: []
+    property var _monitorsByName: ({})
+
+    function _isInternalPanel(name: string): bool {
+        return /^(eDP|LVDS|DSI)-/i.test(name);
+    }
+
+    function _syncMonitors(): void {
+        const screens = Quickshell.screens;
+        const nextCache = {};
+        const nextList = [];
+
+        for (let i = 0; i < screens.length; ++i) {
+            const screen = screens[i];
+            let mon = root._monitorsByName[screen.name];
+            if (mon) {
+                mon.screen = screen;
+            } else {
+                mon = monitorComp.createObject(root, {
+                    screen: screen
+                });
+            }
+            nextCache[screen.name] = mon;
+            nextList.push(mon);
+        }
+
+        const oldCache = root._monitorsByName;
+        root._monitorsByName = nextCache;
+        root.monitors = nextList;
+
+        for (const name in oldCache) {
+            if (!nextCache[name] && oldCache[name]) {
+                oldCache[name].destroy();
+            }
+        }
+    }
+
+    Connections {
+        target: Quickshell
+        function onScreensChanged() {
+            root._syncMonitors();
+        }
+    }
+
+    Component.onCompleted: root._syncMonitors()
 
     function getMonitorForScreen(screen: ShellScreen): var {
         return monitors.find(m => m.screen === screen);
@@ -55,7 +97,12 @@ Singleton {
 
     onMonitorsChanged: {
         ddcMonitors = [];
-        ddcProc.running = true;
+        const hasExternal = monitors.some(m => !_isInternalPanel(m.screen.name));
+        if (hasExternal) {
+            ddcProc.running = true;
+        } else {
+            ddcDetectFinished();
+        }
     }
 
     function initializeMonitor(i: int): void {
@@ -77,10 +124,14 @@ Singleton {
             onRead: data => {
                 if (data.startsWith("Display ")) {
                     const lines = data.split("\n").map(l => l.trim());
-                    root.ddcMonitors.push({
-                        name: lines.find(l => l.startsWith("DRM connector:")).split("-").slice(1).join('-'),
-                        busNum: lines.find(l => l.startsWith("I2C bus:")).split("/dev/i2c-")[1]
-                    });
+                    const drmLine = lines.find(l => l.startsWith("DRM connector:"));
+                    const i2cLine = lines.find(l => l.startsWith("I2C bus:"));
+                    if (drmLine && i2cLine) {
+                        root.ddcMonitors.push({
+                            name: drmLine.split("-").slice(1).join('-'),
+                            busNum: i2cLine.split("/dev/i2c-")[1]
+                        });
+                    }
                 }
             }
         }
