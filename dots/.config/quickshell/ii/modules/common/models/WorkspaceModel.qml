@@ -20,11 +20,11 @@ NestableObject {
     readonly property bool specialWorkspaceActive: specialWorkspaceName !== ""
 
     property list<bool> occupied: []
-    property list<var> biggestWindow: occupied.map((_, index) => {
+    property list<var> biggestWindow: C.Config.options.bar.workspaces.showAppIcons ? occupied.map((_, index) => {
         const wsId = getWorkspaceIdAt(index);
         var biggestWindow = HyprlandData.biggestWindowForWorkspace(wsId);
         return biggestWindow;
-    })
+    }) : []
 
     function getWorkspaceId(group, index) {
         return group * root.shownCount + index + 1;
