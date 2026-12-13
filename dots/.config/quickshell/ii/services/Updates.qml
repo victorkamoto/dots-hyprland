@@ -27,6 +27,13 @@ Singleton {
     }
 
     Timer {
+        id: initialCheckTimer
+        interval: 30000
+        repeat: false
+        onTriggered: root.refresh()
+    }
+
+    Timer {
         interval: Config.options.updates.checkInterval * 60 * 1000
         repeat: true
         running: Config.ready && Config.options.updates.enableCheck
@@ -42,7 +49,9 @@ Singleton {
         command: ["which", "checkupdates"]
         onExited: (exitCode, exitStatus) => {
             root.available = (exitCode === 0);
-            root.refresh();
+            if (root.available) {
+                initialCheckTimer.restart();
+            }
         }
     }
 
